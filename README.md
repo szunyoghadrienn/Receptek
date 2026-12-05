@@ -1,0 +1,2 @@
+# Receptek
+Receptgyűjtemény és menütervező
