@@ -9,5 +9,5 @@ Családi receptgyűjtemény és menütervező, telepíthető webappként (PWA).
 
 ## Állapot
 
-1. fázis: az adatok az adott telefonon tárolódnak (IndexedDB).
+2. fázis: közös családi adatbázis (Supabase), e-mailes belépés, csak a családi listán szereplőknek. Beállítás: supabase/setup.sql.
 Következik: közös családi adatbázis (Supabase), okos receptfelismerés, Google Play.

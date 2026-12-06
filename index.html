@@ -10,6 +10,7 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <script>window.claude=window.claude||{use:async()=>null};</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bitter:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -43,7 +44,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .note{background:light-dark(#fff4e5,#3a2c17);border:1px solid light-dark(#f2d3a6,#5c4522);border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:14px}
 </style>
 <header class="top"><div class="in">
-  <h1>Mit főzzek?</h1>
+  <h1>Mit főzzek?</h1><button id="logout" hidden style="background:none;border:1px solid #ffffff55;color:#fff;border-radius:10px;min-height:36px;padding:0 12px;cursor:pointer">Kilépés</button>
   <nav class="tabs" id="tabs">
     <a href="#otlet">Ötlet</a><a href="#receptek">Receptek</a><a href="#menu">Menü</a><a href="#lista">Bevásárlás</a>
   </nav>
@@ -51,6 +52,13 @@ button,input,select,textarea{font:inherit;color:inherit}
 
 <div class="wrap">
 <div id="note" class="note" hidden></div>
+<style>.login{max-width:460px;margin:24px auto;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px}.login h2{font-size:28px}.login p{color:var(--mute)}.login input{width:100%;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--pane);padding:0 14px;font-size:16px;margin:8px 0 12px}.login .btn{width:100%}</style>
+<section class="login" id="login" hidden>
+  <h2>Belépés</h2>
+  <p>Add meg az e-mail címed, és küldök egy belépési linket. Jelszó nem kell.</p>
+  <form id="lf" novalidate><input type="email" id="lmail" autocomplete="email" inputmode="email" placeholder="pelda@gmail.com" aria-label="E-mail cím"><button class="btn p" type="submit">Belépési link küldése</button></form>
+  <div class="err" id="lerr"></div><p id="lmsg"></p>
+</section>
 <style>.ibx{background:var(--card);border:2px solid var(--acc);border-radius:16px;padding:12px 14px;margin-bottom:12px;display:grid;gap:8px}.ibx b{font-family:Bitter,serif}</style>
 <div id="inbox"></div>
 
@@ -240,10 +248,12 @@ const parse=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
 const addD=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
 const mon=d=>addD(d,-((d.getDay()+6)%7));
 const today=dk(new Date());
+let sb=null,cloud=false,uid=null;
+const SBURL='https://qcctovvtjwtxzvtxamvr.supabase.co',SBKEY='sb_publishable_glp2w5KXKBHDcXEE_mvuIw_ECIQR7wN';
 let S={recipes:[],plans:{},people:{}},db=null,box=null,fam=null,assets=null,local=false,wk=mon(new Date()),dF='Bármi',cF='Mind',lastPick=null;
 const toast=m=>{const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2600)};
 const note=m=>{const n=$('note');n.textContent=m;n.hidden=!m};
-const img=id=>String(id).startsWith('data:')?id:'/_blob/'+encodeURIComponent(id);
+const img=id=>String(id).startsWith('data:')?id:cloud?SBURL+'/storage/v1/object/public/photos/'+encodeURIComponent(id):'/_blob/'+encodeURIComponent(id);
 const byId=id=>S.recipes.find(r=>r.id===id);
 const phHTML=r=>`<div class="ph" aria-hidden="true">${esc((r.name||'?').trim().charAt(0).toUpperCase())}</div>`;
 const picHTML=r=>r.photos&&r.photos.length?`<img src="${img(r.photos[0])}" alt="">`:phHTML(r);
@@ -253,12 +263,12 @@ let q=Promise.resolve();
 const enqueue=f=>{q=q.then(f).catch(e=>{toast(e&&e.code==='quota_exceeded'?'Megtelt a tárhely, törölj régi recepteket vagy fotókat.':'Nem sikerült menteni, próbáld újra.')});return q};
 const idb=(mode,fn)=>new Promise((res,rej)=>{const o=indexedDB.open('mitfozzek',1);o.onupgradeneeded=()=>o.result.createObjectStore('kv');o.onerror=()=>rej(o.error);o.onsuccess=()=>{const tx=o.result.transaction('kv',mode);const r=fn(tx.objectStore('kv'));tx.oncomplete=()=>res(r&&r.result);tx.onerror=()=>rej(tx.error)}});
 function saveLocal(){idb('readwrite',st=>st.put(structuredClone(S),'S')).catch(()=>toast('Nem sikerült menteni a telefonra.'))}
-async function putRecipe(r){const{id,...body}=r;body.updated=Date.now();if(local){const i=S.recipes.findIndex(x=>x.id===id);i<0?S.recipes.push(r):S.recipes[i]=r;saveLocal();renderAll();return}
+async function putRecipe(r){const{id,...body}=r;body.updated=Date.now();if(local){const i=S.recipes.findIndex(x=>x.id===id);i<0?S.recipes.push(r):S.recipes[i]=r;renderAll();if(cloud){const{error}=await sb.from('recipes').upsert({id,data:body,updated_at:new Date().toISOString()});if(error)toast('Nem sikerült menteni, nézd meg az internetet.')}else saveLocal();return}
  await enqueue(()=>fam.collection('recipes').doc(id).set(body))}
-async function delRecipe(id){if(local){S.recipes=S.recipes.filter(r=>r.id!==id);saveLocal();renderAll();return}await enqueue(()=>fam.collection('recipes').doc(id).delete())}
+async function delRecipe(id){if(local){S.recipes=S.recipes.filter(r=>r.id!==id);renderAll();if(cloud){const{error}=await sb.from('recipes').delete().eq('id',id);if(error)toast('Nem sikerült törölni.')}else saveLocal();return}await enqueue(()=>fam.collection('recipes').doc(id).delete())}
 let lastP=4;try{lastP=+localStorage.getItem('mfz-p')||4}catch(e){}
 const peopleOf=k=>S.people[k]||lastP;
-async function putPlan(key){const body={days:S.plans[key]||{},people:S.people[key]||null};if(local){saveLocal();renderAll();return}renderAll();await enqueue(()=>box.collection('plans').doc(key).set(body))}
+async function putPlan(key){const body={days:S.plans[key]||{},people:S.people[key]||null};if(local){renderAll();if(cloud){const{error}=await sb.from('plans').upsert({user_id:uid,week:key,data:body});if(error)toast('Nem sikerült menteni a menüt.')}else saveLocal();return}renderAll();await enqueue(()=>box.collection('plans').doc(key).set(body))}
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
 /* planning helpers */
@@ -269,7 +279,7 @@ function choose(list,avoid=[]){if(!list.length)return null;const lc=lastCooked()
  const w=L.map(r=>{const days=lc[r.id]?Math.round((t-parse(lc[r.id]))/864e5):40;return (Math.min(days,40)+2)*(r.fav?2:1)});let x=Math.random()*w.reduce((a,b)=>a+b,0);for(let i=0;i<L.length;i++){x-=w[i];if(x<=0)return L[i]}return L[L.length-1]}
 
 /* views */
-function route(){const h=(location.hash||'#otlet').slice(1);const v=['otlet','receptek','menu','lista'].includes(h)?h:'otlet';
+function route(){if(!$('login').hidden)return;const h=(location.hash||'#otlet').slice(1);const v=['otlet','receptek','menu','lista'].includes(h)?h:'otlet';
  for(const s of['otlet','receptek','menu','lista'])$('v-'+s).hidden=s!==v;
  for(const a of $('tabs').children)a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v),a.getAttribute('href')==='#'+v&&a.setAttribute('aria-current','page')}
 function renderIdea(){
@@ -344,7 +354,7 @@ function editRecipe(id){draft=id?structuredClone(byId(id)):{id:newId(),name:'',c
 function thumbs(){const t=$('th');if(t)t.innerHTML=draft.photos.map((p,i)=>`<div><img src="${img(p)}" alt=""><button type="button" data-rmph="${i}" aria-label="Fotó törlése">✕</button></div>`).join('')}
 async function shrink(f){try{const b=await createImageBitmap(f);const s=Math.min(1,1600/Math.max(b.width,b.height));const c=document.createElement('canvas');c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(x=>r(x||f),'image/jpeg',.85))}catch(e){return f}}
 async function addPhotos(files){for(const f of files){if(!f.type.startsWith('image/'))continue;toast('Fotó feltöltése…');const b=await shrink(f);
- try{if(assets){const a=await assets.upload(b);draft.photos.push(a.id)}else if(local){draft.photos.push(await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(b)}))}thumbs();toast('Fotó hozzáadva')}catch(e){toast('A fotót nem sikerült feltölteni.')}}}
+ try{if(cloud){const p=newId()+'.jpg';const{error}=await sb.storage.from('photos').upload(p,b,{contentType:'image/jpeg'});if(error)throw error;draft.photos.push(p)}else if(assets){const a=await assets.upload(b);draft.photos.push(a.id)}else if(local){draft.photos.push(await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(b)}))}thumbs();toast('Fotó hozzáadva')}catch(e){toast('A fotót nem sikerült feltölteni.')}}}
 
 /* events */
 document.addEventListener('click',async e=>{const t=e.target.closest('button,a,[data-jump]');if(!t)return;const d=t.dataset;
@@ -453,6 +463,31 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
   await putRecipe(r);if(!local)S.recipes=S.recipes.concat([r]);try{await db.collection('inbox').doc(iid).delete()}catch(err){}toast('Elmentve a receptjeid közé!');openRecipe(r.id)}
  else if(t.dataset.ino){try{await db.collection('inbox').doc(t.dataset.ino).delete()}catch(err){}}});
 
+/* cloud (Supabase) */
+const views=['otlet','receptek','menu','lista'];
+function showLogin(){for(const v of views)$('v-'+v).hidden=true;$('tabs').hidden=true;$('login').hidden=false;$('logout').hidden=true}
+async function loadCloud(){const[r,p]=await Promise.all([sb.from('recipes').select('id,data'),sb.from('plans').select('week,data').eq('user_id',uid)]);
+ if(r.error||p.error){note('Az adatok most nem érhetők el. Nézd meg az internetkapcsolatot.');return}note('');
+ S.recipes=r.data.map(x=>({...x.data,id:x.id}));const pl={},pp={};for(const x of p.data){pl[x.week]=x.data.days||{};if(+x.data.people)pp[x.week]=+x.data.people}S.plans=pl;S.people=pp;renderAll()}
+async function migrateLocal(){let v=null;try{v=await idb('readonly',st=>st.get('S'))}catch(e){}if(!v||!(v.recipes||[]).length&&!Object.keys(v.plans||{}).length)return;let n=0;
+ for(const r of v.recipes||[]){const ph=[];for(const p of r.photos||[]){if(String(p).startsWith('data:')){try{const b=await (await fetch(p)).blob();const k=newId()+'.jpg';const{error}=await sb.storage.from('photos').upload(k,b,{contentType:'image/jpeg'});if(!error)ph.push(k)}catch(e){}}else ph.push(p)}
+  const{id,...body}=r;body.photos=ph;const{error}=await sb.from('recipes').upsert({id,data:body});if(!error)n++}
+ for(const w in v.plans||{})await sb.from('plans').upsert({user_id:uid,week:w,data:{days:v.plans[w],people:(v.people||{})[w]||null}});
+ try{await idb('readwrite',st=>st.delete('S'))}catch(e){}if(n)toast(`${n} receptet áttettem a családi gyűjteménybe.`);await loadCloud()}
+async function startCloud(ses){if(cloud)return;uid=ses.user.id;const{data:ok,error}=await sb.rpc('is_family');
+ if(error||!ok){showLogin();$('lmsg').textContent='';$('lerr').textContent=error?'Most nem érem el az adatbázist, próbáld újra később.':`A(z) ${ses.user.email} cím még nincs a családi listán. Kérd meg Adriennt, hogy vegyen fel.`;$('logout').hidden=false;return}
+ cloud=true;$('login').hidden=true;$('tabs').hidden=false;$('logout').hidden=false;route();
+ if(location.hash.includes('access_token'))history.replaceState(null,'',location.pathname+'#otlet');
+ await loadCloud();migrateLocal();
+ sb.channel('receptek').on('postgres_changes',{event:'*',schema:'public',table:'recipes'},()=>loadCloud()).subscribe();
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadCloud()})}
+document.addEventListener('submit',async e=>{if(e.target.id!=='lf')return;e.preventDefault();const m=$('lmail').value.trim();$('lerr').textContent='';
+ if(!/^\S+@\S+\.\S+$/.test(m)){$('lerr').textContent='Adj meg egy érvényes e-mail címet.';return}
+ const{error}=await sb.auth.signInWithOtp({email:m,options:{emailRedirectTo:location.origin+location.pathname}});
+ if(error){$('lerr').textContent=/rate|limit/i.test(error.message)?'Túl sok próbálkozás, várj pár percet.':'Nem sikerült elküldeni, próbáld újra.';return}
+ $('lmsg').textContent=`Elküldtem a belépési linket ide: ${m}. Nyisd meg a levelet ezen a telefonon, és koppints a linkre.`});
+document.addEventListener('click',async e=>{if(e.target.id==='logout'){await sb.auth.signOut();location.reload()}});
+
 /* boot */
 route();renderAll();
 (async()=>{sample=await claude.use('sample');if(sample){const lim=await sample.limits().catch(()=>null);sMax=lim&&lim.images?lim.images.maxCount:0;if(sMax)$('sAtt').hidden=false}
@@ -465,7 +500,12 @@ route();renderAll();
  db=await claude.use('db');
  const who=await claude.use('user');const uid=who?await who.id():null;
  if(db&&uid){box=db.doc('data/users/'+uid+'/box');fam=db.doc('family/box')}
- if(!box){clearTimeout(timer);local=true;try{const v=await idb('readonly',st=>st.get('S'));if(v)S={recipes:[],plans:{},people:{},...v}}catch(e){}renderAll();return}
+ if(!box){clearTimeout(timer);local=true;
+  if(window.supabase){sb=supabase.createClient(SBURL,SBKEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+   sb.auth.onAuthStateChange((ev,ses)=>{if(ses&&!cloud)startCloud(ses)});
+   const{data:{session}}=await sb.auth.getSession();if(session)await startCloud(session);else showLogin();return}
+  note('Nincs internet: most csak a telefonon tárolt adatok látszanak.');
+  try{const v=await idb('readonly',st=>st.get('S'));if(v)S={recipes:[],plans:{},people:{},...v}}catch(e){}renderAll();return}
  assets=await claude.use('assets');
  fam.collection('recipes').onSnapshot(s=>{if(!s.metadata.fromCache){clearTimeout(timer);note('')}S.recipes=s.docs.map(d=>({id:d.id,...structuredClone(d.data())}));renderAll()},()=>{clearTimeout(timer);note('A receptek most nem érhetők el.')});
  box.collection('recipes').get().then(async old=>{for(const d of old.docs){try{await fam.collection('recipes').doc(d.id).set(structuredClone(d.data()));await box.collection('recipes').doc(d.id).delete()}catch(err){}}}).catch(()=>{});
