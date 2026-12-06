@@ -337,20 +337,20 @@ function openRecipe(id){const r=byId(id);if(!r)return;
 let draft=null;
 function editRecipe(id){draft=id?structuredClone(byId(id)):{id:newId(),name:'',cat:'Főétel',mins:'',serves:'',ingr:'',steps:'',note:'',source:'',tags:[],photos:[],fav:false,tried:false,created:Date.now(),cat:''};if(!draft.serves)draft.serves='4';
  dlg.innerHTML=`<div class="dh"><h2>${id?'Recept szerkesztése':'Új recept'}</h2><button class="ib" data-close aria-label="Bezárás">✕</button></div><form class="db" id="rf" novalidate>
- <label class="f"><span>Név *</span><input name="name" value="${esc(draft.name)}" required></label>
+ <label class="f"><span>Név *</span><input name="name" value="${esc(draft.name)}" required></label><button type="button" class="btn mic sr" data-mic="name" hidden>🎤 Név diktálása</button>
  <div class="two"><label class="f"><span>Kategória *</span><select name="cat" required><option value="">Válassz…</option>${CATS.map(c=>`<option${c===draft.cat?' selected':''}>${c}</option>`).join('')}</select></label>
  <label class="f"><span>Idő (perc)</span><input name="mins" type="number" inputmode="numeric" min="0" value="${esc(draft.mins)}"></label>
  <label class="f"><span>Hány főre? *</span><input name="serves" type="number" inputmode="numeric" min="0" value="${esc(draft.serves)}"></label></div>
  <div class="f"><span>Fotók</span><div class="thumbs" id="th"></div>
  ${assets||local?`<label class="btn" style="display:inline-grid;place-items:center;width:max-content">+ Fotó hozzáadása<input type="file" id="ph" accept="image/*" multiple hidden></label><small class="meta">Saját fotót vagy letöltött képet is feltölthetsz, vagy beillesztheted vágólapról.</small>`:'<small class="meta">Fotót csak a recept tulajdonosa tölthet fel.</small>'}</div>
- <label class="f"><span>Hozzávalók (soronként egy)</span><textarea name="ingr">${esc(draft.ingr)}</textarea></label>
- <label class="f"><span>Elkészítés</span><textarea name="steps">${esc(draft.steps)}</textarea></label>
+ <label class="f"><span>Hozzávalók (soronként egy)</span><textarea name="ingr">${esc(draft.ingr)}</textarea></label><div class="row" style="margin:-4px 0 12px"><button type="button" class="btn mic sr" data-mic="ingr" hidden>🎤 Hozzávalók diktálása</button><small class="meta sr" hidden>Minden szünet után új sort kezdek.</small></div>
+ <label class="f"><span>Elkészítés</span><textarea name="steps">${esc(draft.steps)}</textarea></label><div class="row" style="margin:-4px 0 12px"><button type="button" class="btn mic sr" data-mic="steps" hidden>🎤 Elkészítés diktálása</button></div>
  <label class="f"><span>Címkék (vesszővel)</span><input name="tags" value="${esc((draft.tags||[]).join(', '))}" placeholder="pl. gyerekbarát, vendégváró"></label>
  <label class="f"><span>Forrás (link vagy név)</span><input name="source" value="${esc(draft.source||draft.sourceName||'')}"></label>
  <label class="ck"><input type="checkbox" name="tried"${draft.tried?' checked':''}> Már kipróbáltam</label>
  <label class="f"><span>Megjegyzés</span><textarea name="note" style="min-height:70px">${esc(draft.note)}</textarea></label>
  <div class="err" id="ferr"></div><div class="row"><button class="btn p" type="submit">Mentés</button><button class="btn" type="button" data-close>Mégse</button></div></form>`;
- thumbs();if(!dlg.open)dlg.showModal()}
+ thumbs();if(SR)dlg.querySelectorAll('.sr').forEach(x=>x.hidden=false);if(!dlg.open)dlg.showModal()}
 function thumbs(){const t=$('th');if(t)t.innerHTML=draft.photos.map((p,i)=>`<div><img src="${img(p)}" alt=""><button type="button" data-rmph="${i}" aria-label="Fotó törlése">✕</button></div>`).join('')}
 async function shrink(f){try{const b=await createImageBitmap(f);const s=Math.min(1,1600/Math.max(b.width,b.height));const c=document.createElement('canvas');c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(x=>r(x||f),'image/jpeg',.85))}catch(e){return f}}
 async function addPhotos(files){for(const f of files){if(!f.type.startsWith('image/'))continue;toast('Fotó feltöltése…');const b=await shrink(f);
@@ -462,6 +462,20 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
   if(Array.isArray(r.ingr))r.ingr=r.ingr.join('\n');if(Array.isArray(r.steps))r.steps=r.steps.map((x,i)=>`${i+1}. ${x}`).join('\n');
   await putRecipe(r);if(!local)S.recipes=S.recipes.concat([r]);try{await db.collection('inbox').doc(iid).delete()}catch(err){}toast('Elmentve a receptjeid közé!');openRecipe(r.id)}
  else if(t.dataset.ino){try{await db.collection('inbox').doc(t.dataset.ino).delete()}catch(err){}}});
+
+/* phone speech recognition */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,recBtn=null;
+function stopRec(){if(rec){try{rec.stop()}catch(e){}}}
+function startRec(btn){const f=btn.dataset.mic,el=$('rf')&&$('rf').elements[f];if(!el)return;stopRec();
+ rec=new SR();rec.lang='hu-HU';rec.continuous=true;rec.interimResults=true;recBtn=btn;const base=btn.textContent;
+ btn.classList.add('on');btn.textContent='⏹ Leállítás';
+ rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(!r.isFinal)continue;let t=r[0].transcript.trim();if(!t)continue;
+  if(f==='name'){el.value=(el.value?el.value+' ':'')+t}else{t=t.charAt(0).toUpperCase()+t.slice(1);el.value=el.value&&!el.value.endsWith('\n')?el.value+'\n'+t:el.value+t}}};
+ rec.onerror=e=>{if(e.error==='not-allowed')toast('Engedélyezd a mikrofont a böngészőben.');else if(e.error!=='no-speech'&&e.error!=='aborted')toast('A diktálás megszakadt, próbáld újra.')};
+ rec.onend=()=>{btn.classList.remove('on');btn.textContent=base;if(rec&&recBtn===btn){rec=null;recBtn=null}};
+ try{rec.start()}catch(e){toast('A diktálás most nem indult el.')}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-mic]');if(!b||!SR)return;if(recBtn===b){stopRec();return}startRec(b)});
+dlg.addEventListener('close',stopRec);
 
 /* cloud (Supabase) */
 const views=['otlet','receptek','menu','lista'];
